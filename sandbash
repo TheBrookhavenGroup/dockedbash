@@ -1,0 +1,173 @@
+#!/bin/bash
+set -euo pipefail
+
+usage() {
+    echo 'Usage: sandbash [DIRECTORY]'
+    echo 'Starts Bash in the selected directory (defaults to the current directory).'
+}
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+    usage
+    exit 0
+fi
+if (( $# > 1 )); then
+    usage >&2
+    exit 2
+fi
+if [[ $(uname -s) != Darwin ]]; then
+    echo 'Run sandbash from a macOS desktop session with Docker Desktop running.' >&2
+    exit 1
+fi
+
+project_dir=$(cd -- "${1:-.}" && pwd -P)
+if [[ $project_dir == *:* ]]; then
+    echo 'Choose a directory whose path does not contain a colon.' >&2
+    exit 2
+fi
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+project_name=$(basename "$project_dir" | LC_ALL=C tr -cs '[:alnum:]._' '-' | cut -c1-48)
+project_hash=$(printf '%s' "$project_dir" | shasum -a 256 | cut -c1-16)
+project_key="${project_name:-project}-$project_hash"
+
+docker build --tag sandbash:local "$source_dir"
+
+# /private/tmp is shared by Docker Desktop with its default file-sharing setup.
+session_dir=$(mktemp -d /private/tmp/sandbash.XXXXXXXX)
+queue="$session_dir/browser"
+relay_pid=
+cleanup() {
+    if [[ -n $relay_pid ]]; then
+        kill "$relay_pid" 2>/dev/null || true
+        wait "$relay_pid" 2>/dev/null || true
+    fi
+    rm -rf -- "$session_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir -m 700 "$queue"
+
+x11_args=()
+configure_x11() {
+    local mac_display display_number display_screen display_port cookie attempt socket
+    local display_pattern='^(/[^:]+)?:([0-9]{1,4})(\.[0-9]+)?$'
+    if [[ ! -x /opt/X11/bin/xauth ]]; then
+        echo 'sandbash: XQuartz is unavailable. Emacs will use the terminal.' >&2
+        return
+    fi
+
+    if ! /usr/bin/pgrep -x Xquartz >/dev/null 2>&1 &&
+        ! /usr/bin/open -g -a XQuartz; then
+        echo 'sandbash: Could not start XQuartz. Emacs will use the terminal.' >&2
+        return
+    fi
+
+    for attempt in {1..16}; do
+        mac_display=$(/bin/launchctl getenv DISPLAY || true)
+        mac_display=${mac_display:-${DISPLAY:-}}
+        if [[ ! $mac_display =~ $display_pattern ]]; then
+            # A Terminal session may lack DISPLAY even when launchd has opened the socket.
+            for socket in /private/tmp/com.apple.launchd.*/org.xquartz:* /tmp/.X11-unix/X*; do
+                if [[ -S $socket && -O $socket ]]; then
+                    case "$socket" in
+                        */.X11-unix/X*) mac_display=":${socket##*/X}" ;;
+                        *) mac_display=$socket ;;
+                    esac
+                    break
+                fi
+            done
+        fi
+        if [[ ! $mac_display =~ $display_pattern ]]; then
+            sleep 0.25
+            continue
+        fi
+        display_number=${BASH_REMATCH[2]}
+        display_screen=${BASH_REMATCH[3]}
+        display_port=$((6000 + 10#$display_number))
+        if /usr/bin/nc -z -G 1 127.0.0.1 "$display_port" >/dev/null 2>&1; then
+            cookie=$(/opt/X11/bin/xauth nlist "$mac_display" 2>/dev/null || true)
+            if [[ -z $cookie ]]; then
+                cookie=$(/opt/X11/bin/xauth nlist ":$display_number" 2>/dev/null || true)
+            fi
+            # FamilyWild lets the same cookie match the container's display hostname.
+            if [[ -n $cookie ]] &&
+                (umask 077; printf '%s\n' "$cookie" | sed 's/^..../ffff/' |
+                    /opt/X11/bin/xauth -f "$queue/Xauthority" nmerge - 2>/dev/null) &&
+                [[ -s $queue/Xauthority ]]; then
+                x11_args=(
+                    --env "DISPLAY=host.docker.internal:$display_number$display_screen"
+                    --env XAUTHORITY=/run/sandbash-browser/Xauthority
+                )
+                echo 'sandbash: XQuartz display configured.'
+                return
+            fi
+        fi
+        sleep 0.25
+    done
+
+    if [[ -z ${display_number:-} ]]; then
+        echo 'sandbash: No XQuartz display found. If XQuartz was just installed, log out of macOS and back in.' >&2
+    elif ! /usr/bin/nc -z -G 1 127.0.0.1 "$display_port" >/dev/null 2>&1; then
+        echo 'sandbash: Enable Allow connections from network clients in XQuartz Security settings, then restart XQuartz.' >&2
+    else
+        echo 'sandbash: No XQuartz authentication cookie found. Enable Authenticate connections and restart XQuartz.' >&2
+    fi
+}
+configure_x11
+
+relay_browser_requests() {
+    local request url
+    shopt -s nullglob
+    while :; do
+        for request in "$queue"/*.url; do
+            if [[ -f $request && ! -L $request ]] &&
+                IFS= read -r url < "$request" &&
+                [[ ( $url == http://* || $url == https://* ) && ! $url =~ [[:cntrl:]] ]]; then
+                /usr/bin/open -a Safari "$url" >/dev/null ||
+                    echo 'sandbash: Safari could not open a browser request.' >&2
+            fi
+            rm -f -- "$request"
+        done
+        sleep 0.25
+    done
+}
+relay_browser_requests &
+relay_pid=$!
+
+mac_uid=$(id -u)
+mac_gid=$(id -g)
+docker_args=(
+    --rm --interactive --tty --init
+    # Codex creates nested namespaces for its Linux command sandbox.
+    --security-opt seccomp=unconfined
+    --volume "$project_dir:/workspace"
+    --volume "$queue:/run/sandbash-browser"
+    --volume sandbash-codex:/var/lib/sandbash/codex
+    --tmpfs "/var/lib/sandbash/codex/app-server-control:uid=$mac_uid,gid=$mac_gid,mode=0700"
+    --tmpfs "/var/lib/sandbash/codex/app-server-daemon:uid=$mac_uid,gid=$mac_gid,mode=0700"
+    --env SANDBASH_BROWSER_QUEUE=/run/sandbash-browser
+    --env "SANDBASH_PROJECT_KEY=$project_key"
+    --env "SANDBASH_USER=$(id -un)"
+    --env "SANDBASH_UID=$mac_uid"
+    --env "SANDBASH_GID=$mac_gid"
+    --env "SANDBASH_PROMPT_PROJECT=${project_dir##*/}"
+    ${x11_args[@]+"${x11_args[@]}"}
+)
+
+if docker run "${docker_args[@]}" \
+    --env SANDBASH_CODEX_CALLBACK=1 \
+    --publish 127.0.0.1:1455:11455 \
+    --publish 127.0.0.1:1457:11457 \
+    sandbash:local 2>"$session_dir/docker-error"; then
+    cat "$session_dir/docker-error" >&2
+else
+    status=$?
+    if [[ $status == 125 ]] &&
+        grep -Eq '127\.0\.0\.1:(1455|1457).*([Pp]ort is already allocated|address already in use)' "$session_dir/docker-error"; then
+        echo 'sandbash: Codex callback ports are busy. Your saved login still works. To sign in again, use codex login --device-auth.' >&2
+        docker run "${docker_args[@]}" sandbash:local
+    else
+        cat "$session_dir/docker-error" >&2
+        exit "$status"
+    fi
+fi

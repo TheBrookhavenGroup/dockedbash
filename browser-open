@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $# != 1 || ( $1 != http://* && $1 != https://* ) || $1 =~ [[:cntrl:]] ]]; then
+    echo 'Usage: sandbash-open HTTP_OR_HTTPS_URL' >&2
+    exit 2
+fi
+
+queue=${SANDBASH_BROWSER_QUEUE:?Start the container with the sandbash launcher}
+request=$(mktemp "$queue/.request.XXXXXXXX")
+trap 'rm -f -- "$request"' EXIT
+printf '%s\n' "$1" > "$request"
+mv -- "$request" "$queue/${request##*.request.}.url"
