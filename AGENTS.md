@@ -11,7 +11,7 @@
 
 - Mount the selected Mac directory at `/workspace` and use it as the container user’s home and starting directory. Preserve username, UID, and GID mapping. The project’s `.bashrc`, `.ssh`, and `.aws` belong to the user.
 - Keep Codex credentials, settings, and installed releases in the shared `sandbash-codex` volume at `/var/lib/sandbash/codex`. Keep app-server runtime directories on per-container tmpfs mounts so simultaneous sessions cannot act on each other’s daemon PID files or sockets. Preserve user data when repairing legacy daemon links.
-- Keep the Codex callbacks on Mac loopback ports `1455` and `1457`. If Docker reports that a callback port is in use, start the session without callback forwarding. The launcher disables Docker’s default seccomp filter so Codex can create the namespaces its own command sandbox needs.
+- Keep the Codex callbacks on Mac loopback ports `1455` and `1457`. If Docker reports that a callback port is in use, start the session without callback forwarding. Keep Docker’s default seccomp filter enabled; Codex runs with full access inside the container, so commands can modify mounted project data while Docker remains the boundary around the Mac.
 - XQuartz is optional. Preserve terminal startup when the display, TCP listener, or authentication cookie is unavailable. Keep XQuartz cookies and browser requests in the private per-session directory and out of diagnostic output.
 
 ## Python environments

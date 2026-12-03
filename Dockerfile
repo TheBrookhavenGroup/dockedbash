@@ -3,8 +3,8 @@ FROM node:24-bookworm-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates curl emacs-gtk fonts-dejavu-core git less openssh-client \
-        procps python3 socat unzip \
+        bubblewrap ca-certificates curl emacs-gtk fonts-dejavu-core git less openssh-client \
+        pre-commit procps python3 socat unzip \
     && rm -rf /var/lib/apt/lists/* \
     && ln -s /usr/bin/python3 /usr/local/bin/python
 
