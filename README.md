@@ -12,6 +12,14 @@ Start Docker Desktop on your Mac, then run this from the sandbash checkout.
 
 Run `./sandbash` without an argument to use the current directory. The launcher builds the `sandbash:local` image and starts a disposable container. Type `exit` to close the shell.
 
+To rebuild the image manually and pull the latest base image layers, add this alias to your Mac’s `~/.zshrc` (adjust the checkout path if needed):
+
+```zsh
+alias sandbash_build='docker build --pull --tag sandbash:local "$HOME/dev/tbg/sandbash"'
+```
+
+Reload the file with `source ~/.zshrc`, then run `sandbash_build` whenever you want to update the image, including after Codex or other image components have been updated.
+
 Inside the container:
 
 - The selected directory is mounted read-write at `/workspace`. Changes are written directly to the Mac directory.
@@ -21,7 +29,7 @@ Inside the container:
 
 ### Optional Zsh shortcuts
 
-Add this to your Mac’s `~/.zshrc` if you keep the checkout at `~/dev/tbg/sandbash` and already define `DEVICLOUDPATH` as the parent of your `aen` directory. Adjust the launcher path if your checkout is elsewhere.
+Add this to your Mac’s `~/.zshrc` if `DEVPATH` and `DEVICLOUDPATH` are set. `DEVPATH` should contain the directory with `tbg`, and `DEVICLOUDPATH` should be the parent of your `aen` directory.
 
 ```zsh
 sandbash_fcn() {
@@ -29,7 +37,7 @@ sandbash_fcn() {
         printf 'Usage: sandbash_fcn DIRECTORY\n' >&2
         return 2
     fi
-    "$HOME/dev/tbg/sandbash/sandbash" "$1"
+    "$DEVPATH/tbg/sandbash/sandbash" "$1"
 }
 
 alias aenbash='sandbash_fcn "$DEVICLOUDPATH/aen"'
