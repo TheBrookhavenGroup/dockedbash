@@ -62,7 +62,7 @@ The launcher sets `BROWSER` and provides `xdg-open` and `open` for HTTP and HTTP
 
 You can run `aenbash` and `tbgbash` at the same time. They share the saved Codex login and settings, and each has its own daemon sockets. The first session to bind Mac loopback ports `1455` and `1457` can receive browser sign-in callbacks. If either port is busy, the new session starts without callback forwarding. Use `codex login --device-auth` if you need to sign in from that session.
 
-The launcher disables Docker’s default seccomp filter for this container so Codex can create the Linux namespaces its own command sandbox uses.
+Codex commands run with full access inside the container and can modify the mounted project. Docker’s default seccomp filter remains enabled.
 
 If Codex reports that its daemon executable is missing or the control socket is unavailable, start a fresh sandbash session. Startup repairs the executable link from older volumes and creates fresh daemon runtime directories while preserving your login and settings. If the daemon still needs to be installed, run `codex app-server daemon start` inside sandbash, then retry `codex`.
 

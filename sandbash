@@ -138,8 +138,6 @@ mac_uid=$(id -u)
 mac_gid=$(id -g)
 docker_args=(
     --rm --interactive --tty --init
-    # Codex creates nested namespaces for its Linux command sandbox.
-    --security-opt seccomp=unconfined
     --volume "$project_dir:/workspace"
     --volume "$queue:/run/sandbash-browser"
     --volume sandbash-codex:/var/lib/sandbash/codex
