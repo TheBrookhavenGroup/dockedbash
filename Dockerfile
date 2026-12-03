@@ -22,13 +22,13 @@ RUN set -eu; \
 RUN npm install --global @openai/codex && npm cache clean --force && userdel node
 
 COPY --from=uv /uv /uvx /usr/local/bin/
-COPY entrypoint.sh /usr/local/bin/sandbash-entrypoint
-COPY browser-open /usr/local/bin/sandbash-open
-COPY bashrc /etc/sandbash/bashrc
-RUN ln -s sandbash-open /usr/local/bin/xdg-open \
-    && ln -s sandbash-open /usr/local/bin/open
+COPY entrypoint.sh /usr/local/bin/dockedbash-entrypoint
+COPY browser-open /usr/local/bin/dockedbash-open
+COPY bashrc /etc/dockedbash/bashrc
+RUN ln -s dockedbash-open /usr/local/bin/xdg-open \
+    && ln -s dockedbash-open /usr/local/bin/open
 
-ENV BROWSER=/usr/local/bin/sandbash-open
+ENV BROWSER=/usr/local/bin/dockedbash-open
 WORKDIR /workspace
-ENTRYPOINT ["/usr/local/bin/sandbash-entrypoint"]
-CMD ["/bin/bash", "--rcfile", "/etc/sandbash/bashrc", "-i"]
+ENTRYPOINT ["/usr/local/bin/dockedbash-entrypoint"]
+CMD ["/bin/bash", "--rcfile", "/etc/dockedbash/bashrc", "-i"]

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: sandbash [--publish HOST_PORT:CONTAINER_PORT] [--start-script PATH] [DIRECTORY]'
+    echo 'Usage: dockedbash [--publish HOST_PORT:CONTAINER_PORT] [--start-script PATH] [DIRECTORY]'
     echo 'Starts Bash in the selected directory (defaults to the current directory).'
     echo 'Published ports bind to Mac localhost. The startup script must be inside DIRECTORY.'
 }
@@ -34,7 +34,7 @@ while (( $# )); do
             break
             ;;
         -* )
-            echo "sandbash: unknown option: $1" >&2
+            echo "dockedbash: unknown option: $1" >&2
             usage >&2
             exit 2
             ;;
@@ -47,7 +47,7 @@ while (( $# )); do
     esac
 done
 if [[ $(uname -s) != Darwin ]]; then
-    echo 'Run sandbash from a macOS desktop session with Docker Desktop running.' >&2
+    echo 'Run dockedbash from a macOS desktop session with Docker Desktop running.' >&2
     exit 1
 fi
 
@@ -65,15 +65,15 @@ start_script_container=
 start_args=()
 if [[ -n $start_script ]]; then
     if [[ ! -f $start_script ]]; then
-        echo "sandbash: startup script not found: $start_script" >&2
+        echo "dockedbash: startup script not found: $start_script" >&2
         exit 2
     fi
     start_script_real=$(cd -- "$(dirname -- "$start_script")" && pwd -P)/$(basename -- "$start_script")
     case "$start_script_real" in
         "$project_dir"/*) start_script_container="/workspace/${start_script_real#"$project_dir"/}" ;;
-        *) echo 'sandbash: startup script must be inside the selected project directory.' >&2; exit 2 ;;
+        *) echo 'dockedbash: startup script must be inside the selected project directory.' >&2; exit 2 ;;
     esac
-    start_args=(--env "SANDBASH_START_SCRIPT=$start_script_container")
+    start_args=(--env "DOCKEDBASH_START_SCRIPT=$start_script_container")
 fi
 
 publish_args=()
@@ -83,16 +83,44 @@ for spec in ${publish_specs[@]+"${publish_specs[@]}"}; do
     if [[ ! $spec =~ $publish_pattern ]] ||
         (( 10#${BASH_REMATCH[1]} < 1 || 10#${BASH_REMATCH[1]} > 65535 ||
            10#${BASH_REMATCH[2]} < 1 || 10#${BASH_REMATCH[2]} > 65535 )); then
-        echo "sandbash: invalid port forward '$spec'; expected HOST_PORT:CONTAINER_PORT." >&2
+        echo "dockedbash: invalid port forward '$spec'; expected HOST_PORT:CONTAINER_PORT." >&2
         exit 2
     fi
     publish_args+=(--publish "127.0.0.1:${BASH_REMATCH[1]}:${BASH_REMATCH[2]}")
 done
 
-docker build --tag sandbash:local "$source_dir"
+docker build --tag dockedbash:local "$source_dir"
+
+# Keep existing Codex credentials and sessions when moving to the new volume.
+if docker volume inspect sandbash-codex >/dev/null 2>&1; then
+    if ! docker run --rm --entrypoint /bin/bash \
+        --volume sandbash-codex:/from:ro \
+        --volume dockedbash-codex:/to \
+        dockedbash:local \
+        -c 'set -euo pipefail
+            marker=/to/.dockedbash-migrated-from-sandbash
+            lock=/to/.dockedbash-migration-lock
+            if [[ -e $marker ]]; then exit 0; fi
+            if ! mkdir "$lock" 2>/dev/null; then
+                if [[ -e $marker ]]; then exit 0; fi
+                echo "Codex volume migration is already running or needs repair." >&2
+                exit 1
+            fi
+            trap '\''rmdir "$lock" 2>/dev/null || true'\'' EXIT
+            if find /to -mindepth 1 ! -name lost+found ! -path "$lock" -print -quit | grep -q .; then
+                echo "dockedbash-codex already has data but no migration marker; refusing to overwrite it." >&2
+                exit 1
+            fi
+            cp -a /from/. /to/
+            touch "$marker"'; then
+        echo 'Could not migrate the Codex data from sandbash-codex to dockedbash-codex.' >&2
+        echo 'The original volume is unchanged. Resolve the migration issue before starting.' >&2
+        exit 1
+    fi
+fi
 
 # /private/tmp is shared by Docker Desktop with its default file-sharing setup.
-session_dir=$(mktemp -d /private/tmp/sandbash.XXXXXXXX)
+session_dir=$(mktemp -d /private/tmp/dockedbash.XXXXXXXX)
 queue="$session_dir/browser"
 relay_pid=
 cleanup() {
@@ -112,13 +140,13 @@ configure_x11() {
     local mac_display display_number display_screen display_port cookie attempt socket
     local display_pattern='^(/[^:]+)?:([0-9]{1,4})(\.[0-9]+)?$'
     if [[ ! -x /opt/X11/bin/xauth ]]; then
-        echo 'sandbash: XQuartz is unavailable. Emacs will use the terminal.' >&2
+        echo 'dockedbash: XQuartz is unavailable. Emacs will use the terminal.' >&2
         return
     fi
 
     if ! /usr/bin/pgrep -x Xquartz >/dev/null 2>&1 &&
         ! /usr/bin/open -g -a XQuartz; then
-        echo 'sandbash: Could not start XQuartz. Emacs will use the terminal.' >&2
+        echo 'dockedbash: Could not start XQuartz. Emacs will use the terminal.' >&2
         return
     fi
 
@@ -156,9 +184,9 @@ configure_x11() {
                 [[ -s $queue/Xauthority ]]; then
                 x11_args=(
                     --env "DISPLAY=host.docker.internal:$display_number$display_screen"
-                    --env XAUTHORITY=/run/sandbash-browser/Xauthority
+                    --env XAUTHORITY=/run/dockedbash-browser/Xauthority
                 )
-                echo 'sandbash: XQuartz display configured.'
+                echo 'dockedbash: XQuartz display configured.'
                 return
             fi
         fi
@@ -166,11 +194,11 @@ configure_x11() {
     done
 
     if [[ -z ${display_number:-} ]]; then
-        echo 'sandbash: No XQuartz display found. If XQuartz was just installed, log out of macOS and back in.' >&2
+        echo 'dockedbash: No XQuartz display found. If XQuartz was just installed, log out of macOS and back in.' >&2
     elif ! /usr/bin/nc -z -G 1 127.0.0.1 "$display_port" >/dev/null 2>&1; then
-        echo 'sandbash: Enable Allow connections from network clients in XQuartz Security settings, then restart XQuartz.' >&2
+        echo 'dockedbash: Enable Allow connections from network clients in XQuartz Security settings, then restart XQuartz.' >&2
     else
-        echo 'sandbash: No XQuartz authentication cookie found. Enable Authenticate connections and restart XQuartz.' >&2
+        echo 'dockedbash: No XQuartz authentication cookie found. Enable Authenticate connections and restart XQuartz.' >&2
     fi
 }
 configure_x11
@@ -184,7 +212,7 @@ relay_browser_requests() {
                 IFS= read -r url < "$request" &&
                 [[ ( $url == http://* || $url == https://* ) && ! $url =~ [[:cntrl:]] ]]; then
                 /usr/bin/open -a Safari "$url" >/dev/null ||
-                    echo 'sandbash: Safari could not open a browser request.' >&2
+                    echo 'dockedbash: Safari could not open a browser request.' >&2
             fi
             rm -f -- "$request"
         done
@@ -199,33 +227,33 @@ mac_gid=$(id -g)
 docker_args=(
     --rm --interactive --tty --init
     --volume "$project_dir:/workspace:rw"
-    --volume "$queue:/run/sandbash-browser"
-    --volume sandbash-codex:/var/lib/sandbash/codex
-    --tmpfs "/var/lib/sandbash/codex/app-server-control:uid=$mac_uid,gid=$mac_gid,mode=0700"
-    --tmpfs "/var/lib/sandbash/codex/app-server-daemon:uid=$mac_uid,gid=$mac_gid,mode=0700"
-    --env SANDBASH_BROWSER_QUEUE=/run/sandbash-browser
-    --env "SANDBASH_PROJECT_KEY=$project_key"
-    --env "SANDBASH_USER=$(id -un)"
-    --env "SANDBASH_UID=$mac_uid"
-    --env "SANDBASH_GID=$mac_gid"
-    --env "SANDBASH_PROMPT_PROJECT=${project_dir##*/}"
+    --volume "$queue:/run/dockedbash-browser"
+    --volume dockedbash-codex:/var/lib/dockedbash/codex
+    --tmpfs "/var/lib/dockedbash/codex/app-server-control:uid=$mac_uid,gid=$mac_gid,mode=0700"
+    --tmpfs "/var/lib/dockedbash/codex/app-server-daemon:uid=$mac_uid,gid=$mac_gid,mode=0700"
+    --env DOCKEDBASH_BROWSER_QUEUE=/run/dockedbash-browser
+    --env "DOCKEDBASH_PROJECT_KEY=$project_key"
+    --env "DOCKEDBASH_USER=$(id -un)"
+    --env "DOCKEDBASH_UID=$mac_uid"
+    --env "DOCKEDBASH_GID=$mac_gid"
+    --env "DOCKEDBASH_PROMPT_PROJECT=${project_dir##*/}"
     ${start_args[@]+"${start_args[@]}"}
     ${x11_args[@]+"${x11_args[@]}"}
 )
 
 if docker run "${docker_args[@]}" \
-    --env SANDBASH_CODEX_CALLBACK=1 \
+    --env DOCKEDBASH_CODEX_CALLBACK=1 \
     --publish 127.0.0.1:1455:11455 \
     --publish 127.0.0.1:1457:11457 \
     ${publish_args[@]+"${publish_args[@]}"} \
-    sandbash:local 2>"$session_dir/docker-error"; then
+    dockedbash:local 2>"$session_dir/docker-error"; then
     cat "$session_dir/docker-error" >&2
 else
     status=$?
     if [[ $status == 125 ]] &&
         grep -Eq '127\.0\.0\.1:(1455|1457).*([Pp]ort is already allocated|address already in use)' "$session_dir/docker-error"; then
-        echo 'sandbash: Codex callback ports are busy. Your saved login still works. To sign in again, use codex login --device-auth.' >&2
-        docker run "${docker_args[@]}" ${publish_args[@]+"${publish_args[@]}"} sandbash:local
+        echo 'dockedbash: Codex callback ports are busy. Your saved login still works. To sign in again, use codex login --device-auth.' >&2
+        docker run "${docker_args[@]}" ${publish_args[@]+"${publish_args[@]}"} dockedbash:local
     else
         cat "$session_dir/docker-error" >&2
         exit "$status"

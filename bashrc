@@ -2,7 +2,7 @@ if [[ -r ~/.bashrc ]]; then
     source ~/.bashrc
 fi
 
-if [[ -n ${SANDBASH_USER:-} ]]; then
+if [[ -n ${DOCKEDBASH_USER:-} ]]; then
     unalias codex 2>/dev/null || true
     function codex {
         # Docker provides the sandbox for Codex commands.
@@ -14,7 +14,7 @@ if [[ -n ${SANDBASH_USER:-} ]]; then
         fi
     }
 
-    sandbash_prompt_path() {
+    dockedbash_prompt_path() {
         case "$PWD" in
             /workspace) printf '~/' ;;
             /workspace/*) printf '~/%s' "${PWD#/workspace/}" ;;
@@ -22,5 +22,5 @@ if [[ -n ${SANDBASH_USER:-} ]]; then
         esac
     }
 
-    PS1='\u@${SANDBASH_PROMPT_PROJECT:-workspace}:$(sandbash_prompt_path) '
+    PS1='\u@${DOCKEDBASH_PROMPT_PROJECT:-workspace}:$(dockedbash_prompt_path) '
 fi
