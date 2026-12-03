@@ -2,24 +2,56 @@
 set -euo pipefail
 
 usage() {
-    echo 'Usage: sandbash [DIRECTORY]'
+    echo 'Usage: sandbash [--publish HOST_PORT:CONTAINER_PORT] [--start-script PATH] [DIRECTORY]'
     echo 'Starts Bash in the selected directory (defaults to the current directory).'
+    echo 'Published ports bind to Mac localhost. The startup script must be inside DIRECTORY.'
 }
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     usage
     exit 0
 fi
-if (( $# > 1 )); then
-    usage >&2
-    exit 2
-fi
+publish_specs=()
+start_script=
+project_arg=.
+project_seen=0
+while (( $# )); do
+    case $1 in
+        --publish|--port-forward)
+            if (( $# < 2 )); then usage >&2; exit 2; fi
+            publish_specs+=("$2")
+            shift 2
+            ;;
+        --start-script)
+            if (( $# < 2 )) || [[ -n $start_script ]]; then usage >&2; exit 2; fi
+            start_script=$2
+            shift 2
+            ;;
+        --)
+            shift
+            if (( $# > 1 || project_seen )); then usage >&2; exit 2; fi
+            if (( $# == 1 )); then project_arg=$1; project_seen=1; fi
+            break
+            ;;
+        -* )
+            echo "sandbash: unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+        *)
+            if (( project_seen )); then usage >&2; exit 2; fi
+            project_arg=$1
+            project_seen=1
+            shift
+            ;;
+    esac
+done
 if [[ $(uname -s) != Darwin ]]; then
     echo 'Run sandbash from a macOS desktop session with Docker Desktop running.' >&2
     exit 1
 fi
 
-project_dir=$(cd -- "${1:-.}" && pwd -P)
+project_dir=$(cd -- "$project_arg" && pwd -P)
 if [[ $project_dir == *:* ]]; then
     echo 'Choose a directory whose path does not contain a colon.' >&2
     exit 2
@@ -28,6 +60,34 @@ source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 project_name=$(basename "$project_dir" | LC_ALL=C tr -cs '[:alnum:]._' '-' | cut -c1-48)
 project_hash=$(printf '%s' "$project_dir" | shasum -a 256 | cut -c1-16)
 project_key="${project_name:-project}-$project_hash"
+
+start_script_container=
+start_args=()
+if [[ -n $start_script ]]; then
+    if [[ ! -f $start_script ]]; then
+        echo "sandbash: startup script not found: $start_script" >&2
+        exit 2
+    fi
+    start_script_real=$(cd -- "$(dirname -- "$start_script")" && pwd -P)/$(basename -- "$start_script")
+    case "$start_script_real" in
+        "$project_dir"/*) start_script_container="/workspace/${start_script_real#"$project_dir"/}" ;;
+        *) echo 'sandbash: startup script must be inside the selected project directory.' >&2; exit 2 ;;
+    esac
+    start_args=(--env "SANDBASH_START_SCRIPT=$start_script_container")
+fi
+
+publish_args=()
+publish_pattern='^([0-9]{1,5}):([0-9]{1,5})$'
+# macOS Bash 3.2 treats empty arrays as unset under set -u.
+for spec in ${publish_specs[@]+"${publish_specs[@]}"}; do
+    if [[ ! $spec =~ $publish_pattern ]] ||
+        (( 10#${BASH_REMATCH[1]} < 1 || 10#${BASH_REMATCH[1]} > 65535 ||
+           10#${BASH_REMATCH[2]} < 1 || 10#${BASH_REMATCH[2]} > 65535 )); then
+        echo "sandbash: invalid port forward '$spec'; expected HOST_PORT:CONTAINER_PORT." >&2
+        exit 2
+    fi
+    publish_args+=(--publish "127.0.0.1:${BASH_REMATCH[1]}:${BASH_REMATCH[2]}")
+done
 
 docker build --tag sandbash:local "$source_dir"
 
@@ -138,7 +198,7 @@ mac_uid=$(id -u)
 mac_gid=$(id -g)
 docker_args=(
     --rm --interactive --tty --init
-    --volume "$project_dir:/workspace"
+    --volume "$project_dir:/workspace:rw"
     --volume "$queue:/run/sandbash-browser"
     --volume sandbash-codex:/var/lib/sandbash/codex
     --tmpfs "/var/lib/sandbash/codex/app-server-control:uid=$mac_uid,gid=$mac_gid,mode=0700"
@@ -149,6 +209,7 @@ docker_args=(
     --env "SANDBASH_UID=$mac_uid"
     --env "SANDBASH_GID=$mac_gid"
     --env "SANDBASH_PROMPT_PROJECT=${project_dir##*/}"
+    ${start_args[@]+"${start_args[@]}"}
     ${x11_args[@]+"${x11_args[@]}"}
 )
 
@@ -156,6 +217,7 @@ if docker run "${docker_args[@]}" \
     --env SANDBASH_CODEX_CALLBACK=1 \
     --publish 127.0.0.1:1455:11455 \
     --publish 127.0.0.1:1457:11457 \
+    ${publish_args[@]+"${publish_args[@]}"} \
     sandbash:local 2>"$session_dir/docker-error"; then
     cat "$session_dir/docker-error" >&2
 else
@@ -163,7 +225,7 @@ else
     if [[ $status == 125 ]] &&
         grep -Eq '127\.0\.0\.1:(1455|1457).*([Pp]ort is already allocated|address already in use)' "$session_dir/docker-error"; then
         echo 'sandbash: Codex callback ports are busy. Your saved login still works. To sign in again, use codex login --device-auth.' >&2
-        docker run "${docker_args[@]}" sandbash:local
+        docker run "${docker_args[@]}" ${publish_args[@]+"${publish_args[@]}"} sandbash:local
     else
         cat "$session_dir/docker-error" >&2
         exit "$status"

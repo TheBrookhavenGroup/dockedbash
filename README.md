@@ -27,6 +27,24 @@ Inside the container:
 - Interactive Bash loads the project’s `~/.bashrc` if present. For user `ms` and project `aen`, the starting prompt is `ms@aen:~/`.
 - The project’s files, including any shell history or tool configuration written there, persist on the Mac. The container’s other files are removed on exit, except where Docker volumes are attached.
 
+### Project startup and port forwarding
+
+Optional `--publish HOST_PORT:CONTAINER_PORT` arguments publish container ports
+on Mac localhost. Repeat the option to publish more than one port. The optional
+`--start-script PATH` runs a script from inside the selected project, as the Mac
+user, before the interactive shell starts. Absolute script paths and paths
+relative to the current directory are accepted, but the script must be inside
+the selected project directory.
+
+```bash
+./sandbash --publish 55080:8000 --start-script "$HOME/dev/tbg/beds/start.bash" \
+  "$HOME/dev/tbg/beds"
+```
+
+This example makes container port 8000 available at `http://127.0.0.1:55080`.
+The startup script can use `sandbash-open URL` to ask the Mac launcher to open
+the URL in Safari.
+
 ### Optional Zsh shortcuts
 
 Add this to your Mac’s `~/.zshrc` if `DEVPATH` and `DEVICLOUDPATH` are set. `DEVPATH` should contain the directory with `tbg`, and `DEVICLOUDPATH` should be the parent of your `aen` directory.

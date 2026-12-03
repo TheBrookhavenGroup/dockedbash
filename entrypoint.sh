@@ -50,6 +50,14 @@ if [[ ${SANDBASH_CODEX_CALLBACK:-} == 1 ]]; then
 fi
 
 if [[ -n ${SANDBASH_USER:-} ]]; then
+    if [[ -n ${SANDBASH_START_SCRIPT:-} ]]; then
+        if [[ ! -f $SANDBASH_START_SCRIPT ]]; then
+            echo "sandbash: startup script not found: $SANDBASH_START_SCRIPT" >&2
+            exit 1
+        fi
+        echo "sandbash: running project startup script: $SANDBASH_START_SCRIPT"
+        "${as_mac_user[@]}" bash "$SANDBASH_START_SCRIPT"
+    fi
     exec "${as_mac_user[@]}" "$@"
 fi
 exec "$@"
