@@ -59,10 +59,15 @@ dockedbash_fcn() {
 }
 
 alias aenbash='dockedbash_fcn "$DEVICLOUDPATH/aen"'
-alias tbgbash='dockedbash_fcn "$HOME/dev/tbg"'
+alias tbgbash='dockedbash_fcn --host-postgres "$DEVPATH/tbg"'
 ```
 
-Reload with `source ~/.zshrc`, then run `aenbash` for the iCloud project or `tbgbash` for `~/dev/tbg`.
+`tbgbash` starts the container with `PGHOST=host.docker.internal` and
+`PGPORT=5432`, so applications that honor the standard PostgreSQL environment
+variables can connect to PostgreSQL on the Mac. PostgreSQL must be configured
+to accept connections from Docker Desktop. The option does not publish or
+forward a container port. Reload with `source ~/.zshrc`, then run `aenbash` for
+the iCloud project or `tbgbash` for `$DEVPATH/tbg`.
 
 ## Codex and Safari
 
