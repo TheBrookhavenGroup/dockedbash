@@ -71,13 +71,9 @@ the iCloud project or `tbgbash` for `$DEVPATH/tbg`.
 
 ## Codex and Safari
 
-Run `codex login` inside Dockedbash. The launcher opens the sign-in URL in Safari on your Mac and forwards the browser callback to Codex. The `dockedbash-codex` Docker volume is shared across Dockedbash sessions and stores Codex login, settings, and session history.
+Run `codex login` inside Dockedbash. The launcher opens the sign-in URL in Safari on your Mac and forwards the browser callback to Codex. Codex settings, login, and session history are stored in the selected project’s `.codex` directory, such as `~/Documents/dev/aen/.codex`.
 
-On the first launch after this rename, Dockedbash copies the contents of the old
-`sandbash-codex` volume into `dockedbash-codex` before starting the container.
-The old volume is mounted read-only and kept as a backup. If the new volume
-already contains data without the migration marker, Dockedbash stops rather
-than merging or overwriting either volume.
+Dockedbash uses the `.codex` directory in the selected project as its Codex home. It does not check or import state from Docker volumes.
 
 Run `codex` with no arguments to open the previous-session picker. It shows all saved sessions and uses your current directory when resuming. To start a fresh session directly, run `command codex`. Subcommands and arguments, such as `codex login` or `codex --version`, go directly to Codex.
 

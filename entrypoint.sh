@@ -9,14 +9,12 @@ if [[ -n ${DOCKEDBASH_USER:-} ]]; then
         --home-dir /workspace --no-create-home --shell /bin/bash -- "$DOCKEDBASH_USER"
 
     export HOME=/workspace USER="$DOCKEDBASH_USER" LOGNAME="$DOCKEDBASH_USER"
-    export CODEX_HOME=/var/lib/dockedbash/codex
-    mkdir -p /opt/venv "$CODEX_HOME"
+    export CODEX_HOME=/workspace/.codex
+    mkdir -p /opt/venv
     chown "$DOCKEDBASH_UID:$DOCKEDBASH_GID" /opt/venv
-    if [[ $(stat -c '%u:%g' "$CODEX_HOME") != "$DOCKEDBASH_UID:$DOCKEDBASH_GID" ]]; then
-        chown -R "$DOCKEDBASH_UID:$DOCKEDBASH_GID" "$CODEX_HOME"
-    fi
 
     as_mac_user=(setpriv --reuid "$DOCKEDBASH_UID" --regid "$DOCKEDBASH_GID" --init-groups --)
+    "${as_mac_user[@]}" mkdir -p "$CODEX_HOME"
     daemon_dir="$CODEX_HOME/packages/app-server-daemon"
     # Older volumes can still point at the daemon's original absolute path.
     if [[ -L $daemon_dir/current && ! -x $daemon_dir/current/bin/codex ]]; then

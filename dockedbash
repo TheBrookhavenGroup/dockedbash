@@ -96,33 +96,8 @@ done
 
 docker build --tag dockedbash:local "$source_dir"
 
-# Keep existing Codex credentials and sessions when moving to the new volume.
-if docker volume inspect sandbash-codex >/dev/null 2>&1; then
-    if ! docker run --rm --entrypoint /bin/bash \
-        --volume sandbash-codex:/from:ro \
-        --volume dockedbash-codex:/to \
-        dockedbash:local \
-        -c 'set -euo pipefail
-            marker=/to/.dockedbash-migrated-from-sandbash
-            lock=/to/.dockedbash-migration-lock
-            if [[ -e $marker ]]; then exit 0; fi
-            if ! mkdir "$lock" 2>/dev/null; then
-                if [[ -e $marker ]]; then exit 0; fi
-                echo "Codex volume migration is already running or needs repair." >&2
-                exit 1
-            fi
-            trap '\''rmdir "$lock" 2>/dev/null || true'\'' EXIT
-            if find /to -mindepth 1 ! -name lost+found ! -path "$lock" -print -quit | grep -q .; then
-                echo "dockedbash-codex already has data but no migration marker; refusing to overwrite it." >&2
-                exit 1
-            fi
-            cp -a /from/. /to/
-            touch "$marker"'; then
-        echo 'Could not migrate the Codex data from sandbash-codex to dockedbash-codex.' >&2
-        echo 'The original volume is unchanged. Resolve the migration issue before starting.' >&2
-        exit 1
-    fi
-fi
+# Docker mounts these runtime-only directories as private per-container tmpfs.
+mkdir -p "$project_dir/.codex/app-server-control" "$project_dir/.codex/app-server-daemon"
 
 # /private/tmp is shared by Docker Desktop with its default file-sharing setup.
 session_dir=$(mktemp -d /private/tmp/dockedbash.XXXXXXXX)
@@ -237,9 +212,8 @@ docker_args=(
     --rm --interactive --tty --init
     --volume "$project_dir:/workspace:rw"
     --volume "$queue:/run/dockedbash-browser"
-    --volume dockedbash-codex:/var/lib/dockedbash/codex
-    --tmpfs "/var/lib/dockedbash/codex/app-server-control:uid=$mac_uid,gid=$mac_gid,mode=0700"
-    --tmpfs "/var/lib/dockedbash/codex/app-server-daemon:uid=$mac_uid,gid=$mac_gid,mode=0700"
+    --tmpfs "/workspace/.codex/app-server-control:uid=$mac_uid,gid=$mac_gid,mode=0700"
+    --tmpfs "/workspace/.codex/app-server-daemon:uid=$mac_uid,gid=$mac_gid,mode=0700"
     --env DOCKEDBASH_BROWSER_QUEUE=/run/dockedbash-browser
     --env "DOCKEDBASH_PROJECT_KEY=$project_key"
     --env "DOCKEDBASH_USER=$(id -un)"

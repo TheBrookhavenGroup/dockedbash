@@ -10,7 +10,7 @@
 ## Runtime behavior
 
 - Mount the selected Mac directory at `/workspace` and use it as the container user’s home and starting directory. Preserve username, UID, and GID mapping. The project’s `.bashrc`, `.ssh`, and `.aws` belong to the user.
-- Keep Codex credentials, settings, and installed releases in the shared `dockedbash-codex` volume at `/var/lib/dockedbash/codex`. Keep app-server runtime directories on per-container tmpfs mounts so simultaneous sessions cannot act on each other’s daemon PID files or sockets. Preserve user data when repairing legacy daemon links.
+- Keep Codex credentials, settings, and installed releases in `/workspace/.codex`, which is the selected Mac project’s `.codex` directory. Do not look up or import Codex state from Docker volumes. Keep app-server runtime directories on per-container tmpfs mounts so simultaneous sessions cannot act on each other’s daemon PID files or sockets. Preserve user data when repairing legacy daemon links.
 - Keep the Codex callbacks on Mac loopback ports `1455` and `1457`. If Docker reports that a callback port is in use, start the session without callback forwarding. Keep Docker’s default seccomp filter enabled; Codex runs with full access inside the container, so commands can modify mounted project data while Docker remains the boundary around the Mac.
 - XQuartz is optional. Preserve terminal startup when the display, TCP listener, or authentication cookie is unavailable. Keep XQuartz cookies and browser requests in the private per-session directory and out of diagnostic output.
 
