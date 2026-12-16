@@ -22,8 +22,19 @@ else
     trap 'docker image rm --no-prune "$image" >/dev/null' EXIT
 fi
 
-docker login --username "${repository%%/*}"
-docker push "$image"
+# Keep push progress visible while capturing Docker's error message.
+if ! { push_error=$(docker push "$image" 2>&1 >&3); } 3>&1; then
+    printf '%s\n' "$push_error" >&2
+    case "${push_error:l}" in
+        *unauthorized*|*"authentication required"*|*"no basic auth credentials"*|*"access denied"*|*"denied: requested access"*|*insufficient_scope*)
+            docker login --username "${repository%%/*}"
+            docker push "$image"
+            ;;
+        *) exit 1 ;;
+    esac
+elif [[ -n "$push_error" ]]; then
+    printf '%s\n' "$push_error" >&2
+fi
 docker manifest inspect "$image" >/dev/null
 
 printf 'Published and verified %s\n' "$image"
