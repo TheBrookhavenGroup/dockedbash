@@ -2,6 +2,8 @@
 
 Dockedbash opens an interactive Bash shell in Docker Desktop with a Mac directory as the project root. It includes AWS CLI v2, Codex CLI, Emacs, Git, OpenSSH, Python 3, Terraform, and uv.
 
+The public Docker Hub repository is [marc330/dockedbash](https://hub.docker.com/r/marc330/dockedbash). To pull a published image, choose a `dockedbash-YYYY-MM-DD` tag from the [tags page](https://hub.docker.com/r/marc330/dockedbash/tags).
+
 ## Quick start
 
 Start Docker Desktop on your Mac, then run this from the project checkout.
@@ -62,6 +64,12 @@ After building `dockedbash:local`, pass your Docker Hub username and repository 
 
 ```zsh
 ./update_docker_hub.zsh username/repository
+```
+
+To save the destination on your Mac, add this alias to `~/.zshrc`. Replace the script path and `username/repository` with your own values.
+
+```zsh
+alias dockedbash_update_hub='"$HOME/dockedbash/update_docker_hub.zsh" username/repository'
 ```
 
 The script uses Docker’s saved credentials. If Docker Hub rejects the push for an authentication or access error, the script runs `docker login` with the supplied username and retries once. If prompted, enter a personal access token with write permission.
